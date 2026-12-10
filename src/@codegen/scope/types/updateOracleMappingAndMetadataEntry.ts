@@ -66,7 +66,8 @@ export type UpdateOracleMappingAndMetadataEntry =
     }
   | { __kind: "MetadataName"; fields: readonly [string] }
   | { __kind: "MetadataMaxPriceAgeSlots"; fields: readonly [bigint] }
-  | { __kind: "MetadataGroupIdsBitset"; fields: readonly [bigint] };
+  | { __kind: "MetadataGroupIdsBitset"; fields: readonly [bigint] }
+  | { __kind: "MetadataEagerEvalBps"; fields: readonly [number] };
 
 export type UpdateOracleMappingAndMetadataEntryArgs =
   | { __kind: "RemoveEntry" }
@@ -88,7 +89,8 @@ export type UpdateOracleMappingAndMetadataEntryArgs =
     }
   | { __kind: "MetadataName"; fields: readonly [string] }
   | { __kind: "MetadataMaxPriceAgeSlots"; fields: readonly [number | bigint] }
-  | { __kind: "MetadataGroupIdsBitset"; fields: readonly [number | bigint] };
+  | { __kind: "MetadataGroupIdsBitset"; fields: readonly [number | bigint] }
+  | { __kind: "MetadataEagerEvalBps"; fields: readonly [number] };
 
 export function getUpdateOracleMappingAndMetadataEntryEncoder(): Encoder<UpdateOracleMappingAndMetadataEntryArgs> {
   return getDiscriminatedUnionEncoder([
@@ -136,6 +138,10 @@ export function getUpdateOracleMappingAndMetadataEntryEncoder(): Encoder<UpdateO
     [
       "MetadataGroupIdsBitset",
       getStructEncoder([["fields", getTupleEncoder([getU64Encoder()])]]),
+    ],
+    [
+      "MetadataEagerEvalBps",
+      getStructEncoder([["fields", getTupleEncoder([getU16Encoder()])]]),
     ],
   ]);
 }
@@ -186,6 +192,10 @@ export function getUpdateOracleMappingAndMetadataEntryDecoder(): Decoder<UpdateO
     [
       "MetadataGroupIdsBitset",
       getStructDecoder([["fields", getTupleDecoder([getU64Decoder()])]]),
+    ],
+    [
+      "MetadataEagerEvalBps",
+      getStructDecoder([["fields", getTupleDecoder([getU16Decoder()])]]),
     ],
   ]);
 }
@@ -291,6 +301,18 @@ export function updateOracleMappingAndMetadataEntry(
   UpdateOracleMappingAndMetadataEntryArgs,
   "__kind",
   "MetadataGroupIdsBitset"
+>;
+export function updateOracleMappingAndMetadataEntry(
+  kind: "MetadataEagerEvalBps",
+  data: GetDiscriminatedUnionVariantContent<
+    UpdateOracleMappingAndMetadataEntryArgs,
+    "__kind",
+    "MetadataEagerEvalBps"
+  >["fields"],
+): GetDiscriminatedUnionVariant<
+  UpdateOracleMappingAndMetadataEntryArgs,
+  "__kind",
+  "MetadataEagerEvalBps"
 >;
 export function updateOracleMappingAndMetadataEntry<
   K extends UpdateOracleMappingAndMetadataEntryArgs["__kind"],

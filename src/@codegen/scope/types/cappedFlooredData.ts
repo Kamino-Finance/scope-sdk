@@ -14,6 +14,8 @@ import {
   getStructEncoder,
   getU16Decoder,
   getU16Encoder,
+  getU64Decoder,
+  getU64Encoder,
   type Codec,
   type Decoder,
   type Encoder,
@@ -25,12 +27,16 @@ export type CappedFlooredData = {
   sourceEntry: number;
   capEntry: Option<number>;
   floorEntry: Option<number>;
+  /** Max age of the source and bound entries. */
+  sourcesMaxAgeS: bigint;
 };
 
 export type CappedFlooredDataArgs = {
   sourceEntry: number;
   capEntry: OptionOrNullable<number>;
   floorEntry: OptionOrNullable<number>;
+  /** Max age of the source and bound entries. */
+  sourcesMaxAgeS: number | bigint;
 };
 
 export function getCappedFlooredDataEncoder(): Encoder<CappedFlooredDataArgs> {
@@ -38,6 +44,7 @@ export function getCappedFlooredDataEncoder(): Encoder<CappedFlooredDataArgs> {
     ["sourceEntry", getU16Encoder()],
     ["capEntry", getOptionEncoder(getU16Encoder())],
     ["floorEntry", getOptionEncoder(getU16Encoder())],
+    ["sourcesMaxAgeS", getU64Encoder()],
   ]);
 }
 
@@ -46,6 +53,7 @@ export function getCappedFlooredDataDecoder(): Decoder<CappedFlooredData> {
     ["sourceEntry", getU16Decoder()],
     ["capEntry", getOptionDecoder(getU16Decoder())],
     ["floorEntry", getOptionDecoder(getU16Decoder())],
+    ["sourcesMaxAgeS", getU64Decoder()],
   ]);
 }
 

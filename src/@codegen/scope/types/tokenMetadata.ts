@@ -16,6 +16,8 @@ import {
   getBytesEncoder,
   getStructDecoder,
   getStructEncoder,
+  getU16Decoder,
+  getU16Encoder,
   getU64Decoder,
   getU64Encoder,
   type FixedSizeCodec,
@@ -28,6 +30,8 @@ export type TokenMetadata = {
   name: ReadonlyUint8Array;
   maxAgePriceSlots: bigint;
   groupIdsBitset: bigint;
+  eagerEvalPriceMoveBps: number;
+  padding: ReadonlyUint8Array;
   reserved: Array<bigint>;
 };
 
@@ -35,6 +39,8 @@ export type TokenMetadataArgs = {
   name: ReadonlyUint8Array;
   maxAgePriceSlots: number | bigint;
   groupIdsBitset: number | bigint;
+  eagerEvalPriceMoveBps: number;
+  padding: ReadonlyUint8Array;
   reserved: Array<number | bigint>;
 };
 
@@ -43,7 +49,9 @@ export function getTokenMetadataEncoder(): FixedSizeEncoder<TokenMetadataArgs> {
     ["name", fixEncoderSize(getBytesEncoder(), 32)],
     ["maxAgePriceSlots", getU64Encoder()],
     ["groupIdsBitset", getU64Encoder()],
-    ["reserved", getArrayEncoder(getU64Encoder(), { size: 15 })],
+    ["eagerEvalPriceMoveBps", getU16Encoder()],
+    ["padding", fixEncoderSize(getBytesEncoder(), 6)],
+    ["reserved", getArrayEncoder(getU64Encoder(), { size: 14 })],
   ]);
 }
 
@@ -52,7 +60,9 @@ export function getTokenMetadataDecoder(): FixedSizeDecoder<TokenMetadata> {
     ["name", fixDecoderSize(getBytesDecoder(), 32)],
     ["maxAgePriceSlots", getU64Decoder()],
     ["groupIdsBitset", getU64Decoder()],
-    ["reserved", getArrayDecoder(getU64Decoder(), { size: 15 })],
+    ["eagerEvalPriceMoveBps", getU16Decoder()],
+    ["padding", fixDecoderSize(getBytesDecoder(), 6)],
+    ["reserved", getArrayDecoder(getU64Decoder(), { size: 14 })],
   ]);
 }
 

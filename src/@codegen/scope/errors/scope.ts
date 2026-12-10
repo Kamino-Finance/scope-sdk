@@ -168,14 +168,39 @@ export const SCOPE_ERROR__PYTH_LAZER_CONFIDENCE_NOT_PRESENT = 0x17ba; // 6074
 export const SCOPE_ERROR__KLEND_C_TOKEN_EXCHANGE_RATE_C_P_I_ERROR = 0x17bb; // 6075
 /** KlendReserveDeprecated: Klend reserve version does not match the expected program version (deprecated reserve) */
 export const SCOPE_ERROR__KLEND_RESERVE_DEPRECATED = 0x17bc; // 6076
+/** PriceNotSuspended: Trying to resume a price that is not suspended */
+export const SCOPE_ERROR__PRICE_NOT_SUSPENDED = 0x17bd; // 6077
+/** ResumeStateMismatch: The resume does not name the price data the entry holds */
+export const SCOPE_ERROR__RESUME_STATE_MISMATCH = 0x17be; // 6078
+/** DeprecatedInstruction: This instruction is deprecated, use its replacement */
+export const SCOPE_ERROR__DEPRECATED_INSTRUCTION = 0x17bf; // 6079
+/** EagerEvalBpsOutOfRange: Eager eval threshold (bps) is greater than FULL_BPS */
+export const SCOPE_ERROR__EAGER_EVAL_BPS_OUT_OF_RANGE = 0x17c0; // 6080
+/** RefPriceSelfReference: The reference price of an entry cannot be the entry itself */
+export const SCOPE_ERROR__REF_PRICE_SELF_REFERENCE = 0x17c1; // 6081
+/** TwapSourceSelfReference: The TWAP source of an entry cannot be the entry itself */
+export const SCOPE_ERROR__TWAP_SOURCE_SELF_REFERENCE = 0x17c2; // 6082
+/** CanaryPriceCPIError: Canary get_price CPI did not return usable price data */
+export const SCOPE_ERROR__CANARY_PRICE_C_P_I_ERROR = 0x17c3; // 6083
+/** CanaryFeedExpTooLarge: Canary feed exponent is above the scope-supported bound */
+export const SCOPE_ERROR__CANARY_FEED_EXP_TOO_LARGE = 0x17c4; // 6084
+/** InvalidApprovedMultiplier: The multiplier a resume approves must convert to a non-zero price for the oracle type */
+export const SCOPE_ERROR__INVALID_APPROVED_MULTIPLIER = 0x17c5; // 6085
+/** AutoApprovalBpsOutOfRange: The auto approval threshold (bps) is greater than the allowed maximum */
+export const SCOPE_ERROR__AUTO_APPROVAL_BPS_OUT_OF_RANGE = 0x17c6; // 6086
+/** ExponentTranchingCPIError: Exponent tranching update_market CPI call failed */
+export const SCOPE_ERROR__EXPONENT_TRANCHING_C_P_I_ERROR = 0x17c7; // 6087
 
 export type ScopeError =
   | typeof SCOPE_ERROR__ACCOUNTS_AND_TOKEN_MISMATCH
+  | typeof SCOPE_ERROR__AUTO_APPROVAL_BPS_OUT_OF_RANGE
   | typeof SCOPE_ERROR__BAD_SCOPE_CHAIN_OR_PRICES
   | typeof SCOPE_ERROR__BAD_SLOT
   | typeof SCOPE_ERROR__BAD_TIMESTAMP
   | typeof SCOPE_ERROR__BAD_TOKEN_NB
   | typeof SCOPE_ERROR__BAD_TOKEN_TYPE
+  | typeof SCOPE_ERROR__CANARY_FEED_EXP_TOO_LARGE
+  | typeof SCOPE_ERROR__CANARY_PRICE_C_P_I_ERROR
   | typeof SCOPE_ERROR__CANNOT_RESIZE_ACCOUNT
   | typeof SCOPE_ERROR__CAPPED_FLOORED_BOTH_CAP_AND_FLOOR_ARE_NONE
   | typeof SCOPE_ERROR__CHAINLINK_X_PRICE_NOT_SUSPENDED
@@ -184,11 +209,15 @@ export type ScopeError =
   | typeof SCOPE_ERROR__COMPOSITE_ORACLE_MAX_AGE_VIOLATED
   | typeof SCOPE_ERROR__CONFIDENCE_INTERVAL_CHECK_FAILED
   | typeof SCOPE_ERROR__CONVERSION_FAILURE
+  | typeof SCOPE_ERROR__DEPRECATED_INSTRUCTION
+  | typeof SCOPE_ERROR__EAGER_EVAL_BPS_OUT_OF_RANGE
   | typeof SCOPE_ERROR__EMPTY_TOKEN_LIST
   | typeof SCOPE_ERROR__EXPECTED_PRICE_ACCOUNT
+  | typeof SCOPE_ERROR__EXPONENT_TRANCHING_C_P_I_ERROR
   | typeof SCOPE_ERROR__FIXED_PRICE_INVALID
   | typeof SCOPE_ERROR__INTEGER_OVERFLOW
   | typeof SCOPE_ERROR__INVALID_ACCOUNT_DISCRIMINATOR
+  | typeof SCOPE_ERROR__INVALID_APPROVED_MULTIPLIER
   | typeof SCOPE_ERROR__INVALID_CHAINLINK_REPORT_DATA
   | typeof SCOPE_ERROR__INVALID_CONVERSION_TO_EMA_TYPE_FOR_ORACLE_TYPE
   | typeof SCOPE_ERROR__INVALID_GENERIC_DATA
@@ -210,6 +239,7 @@ export type ScopeError =
   | typeof SCOPE_ERROR__PRICE_ALREADY_FROZEN
   | typeof SCOPE_ERROR__PRICE_FROZEN
   | typeof SCOPE_ERROR__PRICE_NOT_FROZEN
+  | typeof SCOPE_ERROR__PRICE_NOT_SUSPENDED
   | typeof SCOPE_ERROR__PRICE_NOT_VALID
   | typeof SCOPE_ERROR__PYTH_LAZER_BEST_ASK_PRICE_NOT_PRESENT
   | typeof SCOPE_ERROR__PYTH_LAZER_BEST_BID_PRICE_NOT_PRESENT
@@ -230,8 +260,10 @@ export type ScopeError =
   | typeof SCOPE_ERROR__PYTH_LAZER_PRICE_NOT_PRESENT
   | typeof SCOPE_ERROR__PYTH_LAZER_UNEXPECTED_EXPONENT
   | typeof SCOPE_ERROR__PYTH_LAZER_VERIFY_IX_FAILED
+  | typeof SCOPE_ERROR__REF_PRICE_SELF_REFERENCE
   | typeof SCOPE_ERROR__REFRESH_IN_C_P_I
   | typeof SCOPE_ERROR__REFRESH_WITH_UNEXPECTED_IXS
+  | typeof SCOPE_ERROR__RESUME_STATE_MISMATCH
   | typeof SCOPE_ERROR__STAKE_FEE_TOO_HIGH
   | typeof SCOPE_ERROR__SWITCHBOARD_ON_DEMAND_ERROR
   | typeof SCOPE_ERROR__SWITCHBOARD_V2_ERROR
@@ -240,6 +272,7 @@ export type ScopeError =
   | typeof SCOPE_ERROR__TWAP_SAMPLE_TOO_FREQUENT
   | typeof SCOPE_ERROR__TWAP_SOURCE_INDEX_NOT_SET
   | typeof SCOPE_ERROR__TWAP_SOURCE_INDEX_OUT_OF_RANGE
+  | typeof SCOPE_ERROR__TWAP_SOURCE_SELF_REFERENCE
   | typeof SCOPE_ERROR__UNABLE_TO_DERIVE_P_D_A
   | typeof SCOPE_ERROR__UNABLE_TO_DESERIALIZE_ACCOUNT
   | typeof SCOPE_ERROR__UNAUTHORIZED_FREEZE
@@ -252,11 +285,14 @@ let scopeErrorMessages: Record<ScopeError, string> | undefined;
 if (process.env.NODE_ENV !== "production") {
   scopeErrorMessages = {
     [SCOPE_ERROR__ACCOUNTS_AND_TOKEN_MISMATCH]: `The number of tokens is different from the number of received accounts`,
+    [SCOPE_ERROR__AUTO_APPROVAL_BPS_OUT_OF_RANGE]: `The auto approval threshold (bps) is greater than the allowed maximum`,
     [SCOPE_ERROR__BAD_SCOPE_CHAIN_OR_PRICES]: `Error while computing price with ScopeChain`,
     [SCOPE_ERROR__BAD_SLOT]: `Invalid slot`,
     [SCOPE_ERROR__BAD_TIMESTAMP]: `Invalid timestamp`,
     [SCOPE_ERROR__BAD_TOKEN_NB]: `The token index received is out of range`,
     [SCOPE_ERROR__BAD_TOKEN_TYPE]: `The token type received is invalid`,
+    [SCOPE_ERROR__CANARY_FEED_EXP_TOO_LARGE]: `Canary feed exponent is above the scope-supported bound`,
+    [SCOPE_ERROR__CANARY_PRICE_C_P_I_ERROR]: `Canary get_price CPI did not return usable price data`,
     [SCOPE_ERROR__CANNOT_RESIZE_ACCOUNT]: `Cannot resize the account we only allow it to grow in size`,
     [SCOPE_ERROR__CAPPED_FLOORED_BOTH_CAP_AND_FLOOR_ARE_NONE]: `Can't set both cap and floor to None for CappedFloored oracle`,
     [SCOPE_ERROR__CHAINLINK_X_PRICE_NOT_SUSPENDED]: `Cannot resume a ChainlinkX price that was not suspended`,
@@ -265,11 +301,15 @@ if (process.env.NODE_ENV !== "production") {
     [SCOPE_ERROR__COMPOSITE_ORACLE_MAX_AGE_VIOLATED]: `Max age constraint violated for composite oracle`,
     [SCOPE_ERROR__CONFIDENCE_INTERVAL_CHECK_FAILED]: `Confidence interval check failed`,
     [SCOPE_ERROR__CONVERSION_FAILURE]: `Conversion failure`,
+    [SCOPE_ERROR__DEPRECATED_INSTRUCTION]: `This instruction is deprecated, use its replacement`,
+    [SCOPE_ERROR__EAGER_EVAL_BPS_OUT_OF_RANGE]: `Eager eval threshold (bps) is greater than FULL_BPS`,
     [SCOPE_ERROR__EMPTY_TOKEN_LIST]: `The provided token list to refresh is empty`,
     [SCOPE_ERROR__EXPECTED_PRICE_ACCOUNT]: `Price account expected when updating mapping`,
+    [SCOPE_ERROR__EXPONENT_TRANCHING_C_P_I_ERROR]: `Exponent tranching update_market CPI call failed`,
     [SCOPE_ERROR__FIXED_PRICE_INVALID]: `The provided fixed price is invalid`,
     [SCOPE_ERROR__INTEGER_OVERFLOW]: `Integer overflow`,
     [SCOPE_ERROR__INVALID_ACCOUNT_DISCRIMINATOR]: `Invalid account discriminator`,
+    [SCOPE_ERROR__INVALID_APPROVED_MULTIPLIER]: `The multiplier a resume approves must convert to a non-zero price for the oracle type`,
     [SCOPE_ERROR__INVALID_CHAINLINK_REPORT_DATA]: `Invalid Chainlink report data format`,
     [SCOPE_ERROR__INVALID_CONVERSION_TO_EMA_TYPE_FOR_ORACLE_TYPE]: `Cannot convert oracle type to EMA type`,
     [SCOPE_ERROR__INVALID_GENERIC_DATA]: `Invalid generic data`,
@@ -291,6 +331,7 @@ if (process.env.NODE_ENV !== "production") {
     [SCOPE_ERROR__PRICE_ALREADY_FROZEN]: `Price entry is already frozen`,
     [SCOPE_ERROR__PRICE_FROZEN]: `Cannot update a frozen price entry`,
     [SCOPE_ERROR__PRICE_NOT_FROZEN]: `Price entry is not frozen`,
+    [SCOPE_ERROR__PRICE_NOT_SUSPENDED]: `Trying to resume a price that is not suspended`,
     [SCOPE_ERROR__PRICE_NOT_VALID]: `Price is not valid`,
     [SCOPE_ERROR__PYTH_LAZER_BEST_ASK_PRICE_NOT_PRESENT]: `Property fields in the feed of the PythLazer payload do not contain a best ask price`,
     [SCOPE_ERROR__PYTH_LAZER_BEST_BID_PRICE_NOT_PRESENT]: `Property fields in the feed of the PythLazer payload do not contain a best bid price`,
@@ -311,8 +352,10 @@ if (process.env.NODE_ENV !== "production") {
     [SCOPE_ERROR__PYTH_LAZER_PRICE_NOT_PRESENT]: `Property fields in the feed of the PythLazer payload do not contain a price`,
     [SCOPE_ERROR__PYTH_LAZER_UNEXPECTED_EXPONENT]: `The exponent provided in the feed of the PythLazer payload is not the expected one`,
     [SCOPE_ERROR__PYTH_LAZER_VERIFY_IX_FAILED]: `The invoked pyth lazer verify instruction failed`,
+    [SCOPE_ERROR__REF_PRICE_SELF_REFERENCE]: `The reference price of an entry cannot be the entry itself`,
     [SCOPE_ERROR__REFRESH_IN_C_P_I]: `Refresh price instruction called in a CPI`,
     [SCOPE_ERROR__REFRESH_WITH_UNEXPECTED_IXS]: `Refresh price instruction preceded by unexpected ixs`,
+    [SCOPE_ERROR__RESUME_STATE_MISMATCH]: `The resume does not name the price data the entry holds`,
     [SCOPE_ERROR__STAKE_FEE_TOO_HIGH]: `The stake pool fee is higher than the maximum allowed`,
     [SCOPE_ERROR__SWITCHBOARD_ON_DEMAND_ERROR]: `Switchboard On Demand price derive error`,
     [SCOPE_ERROR__SWITCHBOARD_V2_ERROR]: `There was an error with the Switchboard V2 retrieval`,
@@ -321,6 +364,7 @@ if (process.env.NODE_ENV !== "production") {
     [SCOPE_ERROR__TWAP_SAMPLE_TOO_FREQUENT]: `TWAP sample is too close to the previous one`,
     [SCOPE_ERROR__TWAP_SOURCE_INDEX_NOT_SET]: `TWAP source index not set`,
     [SCOPE_ERROR__TWAP_SOURCE_INDEX_OUT_OF_RANGE]: `TWAP source index out of range`,
+    [SCOPE_ERROR__TWAP_SOURCE_SELF_REFERENCE]: `The TWAP source of an entry cannot be the entry itself`,
     [SCOPE_ERROR__UNABLE_TO_DERIVE_P_D_A]: `Unable to derive PDA address`,
     [SCOPE_ERROR__UNABLE_TO_DESERIALIZE_ACCOUNT]: `Unable to deserialize account`,
     [SCOPE_ERROR__UNAUTHORIZED_FREEZE]: `Signer is not authorized to freeze/unfreeze`,

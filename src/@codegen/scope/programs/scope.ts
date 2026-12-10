@@ -27,6 +27,8 @@ import {
   parseRefreshPythLazerPriceInstruction,
   parseResetTwapInstruction,
   parseResumeChainlinkxPriceInstruction,
+  parseResumeSuspendedPriceInstruction,
+  parseResumeSuspendedPriceV2Instruction,
   parseSetAdminCachedInstruction,
   parseSetEmergencyCouncilInstruction,
   parseSetResumeAuthorityInstruction,
@@ -41,6 +43,8 @@ import {
   type ParsedRefreshPythLazerPriceInstruction,
   type ParsedResetTwapInstruction,
   type ParsedResumeChainlinkxPriceInstruction,
+  type ParsedResumeSuspendedPriceInstruction,
+  type ParsedResumeSuspendedPriceV2Instruction,
   type ParsedSetAdminCachedInstruction,
   type ParsedSetEmergencyCouncilInstruction,
   type ParsedSetResumeAuthorityInstruction,
@@ -144,6 +148,8 @@ export enum ScopeInstruction {
   ApproveAdminCached,
   CreateMintMap,
   CloseMintMap,
+  ResumeSuspendedPriceV2,
+  ResumeSuspendedPrice,
   ResumeChainlinkxPrice,
   FreezePrice,
   SetEmergencyCouncil,
@@ -268,6 +274,28 @@ export function identifyScopeInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([159, 237, 209, 194, 252, 121, 43, 140]),
+      ),
+      0,
+    )
+  ) {
+    return ScopeInstruction.ResumeSuspendedPriceV2;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([78, 87, 182, 104, 143, 135, 5, 227]),
+      ),
+      0,
+    )
+  ) {
+    return ScopeInstruction.ResumeSuspendedPrice;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([136, 48, 103, 146, 227, 97, 87, 108]),
       ),
       0,
@@ -344,6 +372,12 @@ export type ParsedScopeInstruction<TProgram extends string = ""> =
   | ({
       instructionType: ScopeInstruction.CloseMintMap;
     } & ParsedCloseMintMapInstruction<TProgram>)
+  | ({
+      instructionType: ScopeInstruction.ResumeSuspendedPriceV2;
+    } & ParsedResumeSuspendedPriceV2Instruction<TProgram>)
+  | ({
+      instructionType: ScopeInstruction.ResumeSuspendedPrice;
+    } & ParsedResumeSuspendedPriceInstruction<TProgram>)
   | ({
       instructionType: ScopeInstruction.ResumeChainlinkxPrice;
     } & ParsedResumeChainlinkxPriceInstruction<TProgram>)
@@ -430,6 +464,20 @@ export function parseScopeInstruction<TProgram extends string>(
       return {
         instructionType: ScopeInstruction.CloseMintMap,
         ...parseCloseMintMapInstruction(instruction),
+      };
+    }
+    case ScopeInstruction.ResumeSuspendedPriceV2: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: ScopeInstruction.ResumeSuspendedPriceV2,
+        ...parseResumeSuspendedPriceV2Instruction(instruction),
+      };
+    }
+    case ScopeInstruction.ResumeSuspendedPrice: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: ScopeInstruction.ResumeSuspendedPrice,
+        ...parseResumeSuspendedPriceInstruction(instruction),
       };
     }
     case ScopeInstruction.ResumeChainlinkxPrice: {

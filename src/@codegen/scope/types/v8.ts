@@ -21,22 +21,22 @@ import {
   type MarketStatusBehaviorArgs,
 } from ".";
 
-export type V8V10 = { marketStatusBehavior: MarketStatusBehavior };
+export type V8 = { marketStatusBehavior: MarketStatusBehavior };
 
-export type V8V10Args = { marketStatusBehavior: MarketStatusBehaviorArgs };
+export type V8Args = { marketStatusBehavior: MarketStatusBehaviorArgs };
 
-export function getV8V10Encoder(): FixedSizeEncoder<V8V10Args> {
+export function getV8Encoder(): FixedSizeEncoder<V8Args> {
   return getStructEncoder([
     ["marketStatusBehavior", getMarketStatusBehaviorEncoder()],
   ]);
 }
 
-export function getV8V10Decoder(): FixedSizeDecoder<V8V10> {
+export function getV8Decoder(): FixedSizeDecoder<V8> {
   return getStructDecoder([
     ["marketStatusBehavior", getMarketStatusBehaviorDecoder()],
   ]);
 }
 
-export function getV8V10Codec(): FixedSizeCodec<V8V10Args, V8V10> {
-  return combineCodec(getV8V10Encoder(), getV8V10Decoder());
+export function getV8Codec(): FixedSizeCodec<V8Args, V8> {
+  return combineCodec(getV8Encoder(), getV8Decoder());
 }

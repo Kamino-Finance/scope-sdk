@@ -1,5 +1,5 @@
 {
-  "version": "0.40.0",
+  "version": "0.44.0",
   "name": "scope",
   "instructions": [
     {
@@ -409,6 +409,99 @@
       "args": []
     },
     {
+      "name": "resumeSuspendedPriceV2",
+      "accounts": [
+        {
+          "name": "authority",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "configuration",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "oraclePrices",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "oracleMappings",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokensMetadata",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "token",
+          "type": "u16"
+        },
+        {
+          "name": "feedName",
+          "type": "string"
+        },
+        {
+          "name": "approvedMultiplier",
+          "type": "f64"
+        }
+      ]
+    },
+    {
+      "name": "resumeSuspendedPrice",
+      "accounts": [
+        {
+          "name": "authority",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "configuration",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "oraclePrices",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "oracleMappings",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokensMetadata",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "token",
+          "type": "u16"
+        },
+        {
+          "name": "feedName",
+          "type": "string"
+        },
+        {
+          "name": "expectedPriceData",
+          "type": {
+            "array": [
+              "u8",
+              24
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "resumeChainlinkxPrice",
       "accounts": [
         {
@@ -795,6 +888,10 @@
             "type": {
               "option": "u16"
             }
+          },
+          {
+            "name": "sourcesMaxAgeS",
+            "type": "u64"
           }
         ]
       }
@@ -841,7 +938,7 @@
       }
     },
     {
-      "name": "V8V10",
+      "name": "V8",
       "type": {
         "kind": "struct",
         "fields": [
@@ -881,7 +978,31 @@
           },
           {
             "name": "activationDateTime",
-            "type": "u64"
+            "type": "u32"
+          },
+          {
+            "name": "approvedMultiplierBits",
+            "type": {
+              "option": "u64"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChainlinkXMappingData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "marketStatusBehavior",
+            "type": {
+              "defined": "MarketStatusBehavior"
+            }
+          },
+          {
+            "name": "dailyAutoApprovalBps",
+            "type": "u16"
           }
         ]
       }
@@ -923,6 +1044,20 @@
           {
             "name": "maturityTimestamp",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ExponentTranchingData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trancheSide",
+            "type": {
+              "defined": "ExponentTrancheSide"
+            }
           }
         ]
       }
@@ -1312,6 +1447,42 @@
       }
     },
     {
+      "name": "Token2022MultiplierMappingData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "dailyAutoApprovalBps",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Token2022MultiplierStoredData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "suspended",
+            "type": "bool"
+          },
+          {
+            "name": "approvedMultiplierBits",
+            "type": {
+              "option": "u64"
+            }
+          },
+          {
+            "name": "timestamp",
+            "type": {
+              "option": "u64"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Price",
       "type": {
         "kind": "struct",
@@ -1471,11 +1642,24 @@
             "type": "u64"
           },
           {
+            "name": "eagerEvalPriceMoveBps",
+            "type": "u16"
+          },
+          {
+            "name": "padding",
+            "type": {
+              "array": [
+                "u8",
+                6
+              ]
+            }
+          },
+          {
             "name": "reserved",
             "type": {
               "array": [
                 "u64",
-                15
+                14
               ]
             }
           }
@@ -1564,6 +1748,12 @@
             "name": "MetadataGroupIdsBitset",
             "fields": [
               "u64"
+            ]
+          },
+          {
+            "name": "MetadataEagerEvalBps",
+            "fields": [
+              "u16"
             ]
           }
         ]
@@ -1673,15 +1863,42 @@
       }
     },
     {
-      "name": "TokenTypes",
+      "name": "ExponentTrancheSide",
       "type": {
         "kind": "enum",
         "variants": [
           {
-            "name": "TokenA"
+            "name": "Senior"
           },
           {
-            "name": "TokenB"
+            "name": "Junior"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PriceRefreshOutcome",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Updated",
+            "fields": [
+              {
+                "defined": "DatedPrice"
+              }
+            ]
+          },
+          {
+            "name": "Suspended",
+            "fields": [
+              {
+                "array": [
+                  "u8",
+                  24
+                ]
+              }
+            ]
           }
         ]
       }
@@ -1753,7 +1970,7 @@
             "name": "SplStake"
           },
           {
-            "name": "KToken"
+            "name": "DeprecatedPlaceholder8"
           },
           {
             "name": "DeprecatedPlaceholder5"
@@ -1762,10 +1979,10 @@
             "name": "MsolStake"
           },
           {
-            "name": "KTokenToTokenA"
+            "name": "DeprecatedPlaceholder9"
           },
           {
-            "name": "KTokenToTokenB"
+            "name": "DeprecatedPlaceholder10"
           },
           {
             "name": "JupiterLpFetch"
@@ -1798,16 +2015,16 @@
             "name": "DeprecatedPlaceholder7"
           },
           {
-            "name": "PythPull"
+            "name": "DeprecatedPlaceholder12"
           },
           {
-            "name": "PythPullEMA"
+            "name": "DeprecatedPlaceholder13"
           },
           {
             "name": "FixedPrice"
           },
           {
-            "name": "SwitchboardOnDemand"
+            "name": "DeprecatedPlaceholder11"
           },
           {
             "name": "JitoRestaking"
@@ -1883,6 +2100,15 @@
           },
           {
             "name": "KlendCTokenExchangeRate"
+          },
+          {
+            "name": "Token2022Multiplier"
+          },
+          {
+            "name": "Canary"
+          },
+          {
+            "name": "ExponentTranching"
           }
         ]
       }
@@ -2299,6 +2525,61 @@
       "code": 6076,
       "name": "KlendReserveDeprecated",
       "msg": "Klend reserve version does not match the expected program version (deprecated reserve)"
+    },
+    {
+      "code": 6077,
+      "name": "PriceNotSuspended",
+      "msg": "Trying to resume a price that is not suspended"
+    },
+    {
+      "code": 6078,
+      "name": "ResumeStateMismatch",
+      "msg": "The resume does not name the price data the entry holds"
+    },
+    {
+      "code": 6079,
+      "name": "DeprecatedInstruction",
+      "msg": "This instruction is deprecated, use its replacement"
+    },
+    {
+      "code": 6080,
+      "name": "EagerEvalBpsOutOfRange",
+      "msg": "Eager eval threshold (bps) is greater than FULL_BPS"
+    },
+    {
+      "code": 6081,
+      "name": "RefPriceSelfReference",
+      "msg": "The reference price of an entry cannot be the entry itself"
+    },
+    {
+      "code": 6082,
+      "name": "TwapSourceSelfReference",
+      "msg": "The TWAP source of an entry cannot be the entry itself"
+    },
+    {
+      "code": 6083,
+      "name": "CanaryPriceCPIError",
+      "msg": "Canary get_price CPI did not return usable price data"
+    },
+    {
+      "code": 6084,
+      "name": "CanaryFeedExpTooLarge",
+      "msg": "Canary feed exponent is above the scope-supported bound"
+    },
+    {
+      "code": 6085,
+      "name": "InvalidApprovedMultiplier",
+      "msg": "The multiplier a resume approves must convert to a non-zero price for the oracle type"
+    },
+    {
+      "code": 6086,
+      "name": "AutoApprovalBpsOutOfRange",
+      "msg": "The auto approval threshold (bps) is greater than the allowed maximum"
+    },
+    {
+      "code": 6087,
+      "name": "ExponentTranchingCPIError",
+      "msg": "Exponent tranching update_market CPI call failed"
     }
   ]
 }

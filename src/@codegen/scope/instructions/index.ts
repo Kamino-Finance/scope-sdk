@@ -16,6 +16,8 @@ export * from "./refreshPriceList";
 export * from "./refreshPythLazerPrice";
 export * from "./resetTwap";
 export * from "./resumeChainlinkxPrice";
+export * from "./resumeSuspendedPrice";
+export * from "./resumeSuspendedPriceV2";
 export * from "./setAdminCached";
 export * from "./setEmergencyCouncil";
 export * from "./setResumeAuthority";

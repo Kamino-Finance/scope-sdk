@@ -7,15 +7,23 @@ const addressEncoder = getAddressEncoder();
 const u64Encoder = getU64Encoder();
 const utf8Encoder = getUtf8Encoder();
 
-export async function getConfigurationPda(feedName: String): Promise<Address> {
+export async function getConfigurationPda(
+  feedName: string,
+  programAddress: Address = SCOPE_PROGRAM_ADDRESS
+): Promise<Address> {
   const [addr] = await getProgramDerivedAddress({
-    seeds: [utf8Encoder.encode(CONFIGURATION_SEED), utf8Encoder.encode(feedName as string)],
-    programAddress: SCOPE_PROGRAM_ADDRESS,
+    seeds: [utf8Encoder.encode(CONFIGURATION_SEED), utf8Encoder.encode(feedName)],
+    programAddress,
   });
   return addr;
 }
 
-export async function getMintsToScopeChainPda(prices: Address, seed: Address, seedId: number): Promise<Address> {
+export async function getMintsToScopeChainPda(
+  prices: Address,
+  seed: Address,
+  seedId: number,
+  programAddress: Address = SCOPE_PROGRAM_ADDRESS
+): Promise<Address> {
   const [addr] = await getProgramDerivedAddress({
     seeds: [
       utf8Encoder.encode('mints_to_scope_chains'),
@@ -23,7 +31,7 @@ export async function getMintsToScopeChainPda(prices: Address, seed: Address, se
       addressEncoder.encode(seed),
       u64Encoder.encode(BigInt(seedId)),
     ],
-    programAddress: SCOPE_PROGRAM_ADDRESS,
+    programAddress,
   });
   return addr;
 }

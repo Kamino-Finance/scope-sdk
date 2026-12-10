@@ -56,7 +56,7 @@ export async function getConfigPubkeyFromPricesParam(
   const { feed, config, prices } = pricesParam;
   let configPubkey: Address;
   if (feed) {
-    configPubkey = await getConfigurationPda(feed);
+    configPubkey = await getConfigurationPda(feed, programId);
   } else if (config) {
     configPubkey = config;
   } else if (prices) {

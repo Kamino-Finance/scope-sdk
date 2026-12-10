@@ -14,11 +14,13 @@ import {
   Instruction,
   isSome,
   none,
+  type ReadonlyUint8Array,
   Rpc,
   some,
   TransactionSigner,
 } from '@solana/kit';
 import Decimal from 'decimal.js';
+import { validateRefreshEntry, buildRefreshPlan, RefreshPlanOptions, RefreshPlan } from './refresh';
 import {
   type Configuration,
   type OracleMappings,
@@ -36,15 +38,21 @@ import {
   getConfigurationSize,
   ORACLE_PRICES_DISCRIMINATOR,
   CONFIGURATION_DISCRIMINATOR,
+  ORACLE_MAPPINGS_DISCRIMINATOR,
+  TOKEN_METADATAS_DISCRIMINATOR,
 } from './@codegen/scope/accounts';
 import {
   type CappedFlooredData,
+  type ConditionalData,
+  type MultiplicationChainData,
+  Condition,
+  getConditionalDataDecoder,
+  getMultiplicationChainDataDecoder,
   type CappedMostRecentOfData,
   type MostRecentOfData,
   EmaType,
   OracleType,
   type Price,
-  type TokenMetadata,
   getPriceDecoder,
   getMostRecentOfDataDecoder,
   getCappedFlooredDataDecoder,
@@ -80,9 +88,26 @@ import {
   TOKEN_METADATAS_LEN,
 } from './utils';
 import { FeedParam, getConfigPubkeyFromPricesParam, PricesParam, validatePricesParam } from './model';
-import { fetchMaybeWhirlpoolStrategy, fetchMaybeGlobalConfig } from './@codegen/kliquidity/accounts';
 import { getCreateAccountInstruction } from '@solana-program/system';
+import {
+  getOrcaRefreshAccounts,
+  getMeteoraRefreshAccounts,
+  getCanaryRefreshAccounts,
+  getExponentRefreshAccounts,
+} from './utils/refreshAccounts';
 import { SYSVAR_INSTRUCTIONS_ADDRESS } from '@solana/sysvars';
+
+import {
+  getConditionalSources,
+  CANARY_BREAKERS_TYPE,
+  type ScopeChainMappings,
+  isPriceFrozen,
+  multiplicationSources,
+  resolveScopeChain,
+  stripFrozenFlag,
+} from './scopeChain';
+export { FROZEN_FLAG, isPriceFrozen, stripFrozenFlag } from './scopeChain';
+export type { ResolvedScopeChain, ScopeChainFreshness, ScopeChainMappings, ScopeChainStatus } from './scopeChain';
 
 export type ScopeDatedPrice = {
   price: Decimal;
@@ -99,7 +124,7 @@ export type FeedMetadataUpdate = {
   groupIdsBitset?: number | bigint;
 };
 
-export type ProviderKind = 'Pyth' | 'Switchboard' | 'Chainlink' | 'Redstone' | 'Scope';
+export type ProviderKind = 'Pyth' | 'Switchboard' | 'Chainlink' | 'Redstone' | 'Scope' | 'Unknown';
 
 /**
  * Build the TWAP-enabled bitmask expected by the scope program from a list of EMA types
@@ -107,26 +132,6 @@ export type ProviderKind = 'Pyth' | 'Switchboard' | 'Chainlink' | 'Redstone' | '
  */
 export function twapEnabledBitmask(...emaTypes: EmaType[]): number {
   return emaTypes.reduce((mask, emaType) => mask | (1 << emaType), 0);
-}
-
-/**
- * Bit of a raw `OracleMappings.priceTypes` byte marking the entry as frozen
- * (see `FROZEN_FLAG` in the scope program).
- */
-export const FROZEN_FLAG = 0x80;
-
-/**
- * Get the `OracleType` of a raw `OracleMappings.priceTypes` byte, stripping the frozen flag.
- */
-export function stripFrozenFlag(rawPriceType: number): OracleType {
-  return rawPriceType & ~FROZEN_FLAG;
-}
-
-/**
- * Whether a raw `OracleMappings.priceTypes` byte has the frozen flag set.
- */
-export function isPriceFrozen(rawPriceType: number): boolean {
-  return (rawPriceType & FROZEN_FLAG) !== 0;
 }
 
 /**
@@ -161,12 +166,16 @@ for (const [key, val] of Object.entries(OracleType)) {
   }
 }
 
+ORACLE_TYPE_BY_DISCRIMINATOR[CANARY_BREAKERS_TYPE] ??= { kind: 'CanaryBreakers' };
+
 const base58Decoder = getBase58Decoder();
 const base64Encoder = getBase64Encoder();
 const utf8Decoder = getUtf8Decoder();
 const oraclePricesDecoder = getOraclePricesDecoder();
 const configurationDecoder = getConfigurationDecoder();
 const priceDecoder = getPriceDecoder();
+const conditionalDataDecoder = getConditionalDataDecoder();
+const multiplicationChainDataDecoder = getMultiplicationChainDataDecoder();
 const mostRecentOfDataDecoder = getMostRecentOfDataDecoder();
 const cappedFlooredDataDecoder = getCappedFlooredDataDecoder();
 const cappedMostRecentOfDataDecoder = getCappedMostRecentOfDataDecoder();
@@ -179,44 +188,67 @@ export class ScopeEntryMetadata {
   ) {}
 
   private get priceTypeId(): number {
-    return stripFrozenFlag(this.mappings.priceTypes[this.priceId]);
+    const raw = this.mappings.priceTypes[this.priceId];
+    return raw === undefined || !Number.isInteger(this.priceId) || this.priceId < 0 || this.priceId >= 512
+      ? -1
+      : stripFrozenFlag(raw);
   }
 
   get isFrozen(): boolean {
-    return isPriceFrozen(this.mappings.priceTypes[this.priceId]);
+    return this.priceTypeId !== -1 && isPriceFrozen(this.mappings.priceTypes[this.priceId]);
   }
 
-  private get refPriceId(): number {
-    return this.mappings.refPrice[this.priceId];
+  private hasEntry(index: number | undefined): index is number {
+    return (
+      index !== undefined &&
+      Number.isInteger(index) &&
+      index >= 0 &&
+      index < 512 &&
+      this.mappings.priceTypes[index] !== undefined &&
+      this.metadatas.metadatasArray[index] !== undefined
+    );
   }
 
   /**
-   * Get the oracle type string (e.g., "PythPull", "CappedFloored", "ChainlinkX")
+   * Get the oracle type string (e.g., "PythLazer", "CappedFloored", "ChainlinkX")
    */
   get oracleType(): string {
     const oracleType = ORACLE_TYPE_BY_DISCRIMINATOR[this.priceTypeId];
     return oracleType?.kind ?? 'Unknown';
   }
 
-  private get generic(): Price | MostRecentOfData | CappedFlooredData | CappedMostRecentOfData | null {
+  get generic():
+    | Price
+    | MostRecentOfData
+    | CappedFlooredData
+    | CappedMostRecentOfData
+    | ConditionalData
+    | MultiplicationChainData
+    | null {
     const bytes = new Uint8Array(this.mappings.generic[this.priceId]);
 
-    switch (this.priceTypeId) {
-      case OracleType.FixedPrice:
-        return priceDecoder.decode(bytes);
-      case OracleType.MostRecentOf:
-        return mostRecentOfDataDecoder.decode(bytes);
-      case OracleType.CappedFloored:
-        return cappedFlooredDataDecoder.decode(bytes);
-      case OracleType.CappedMostRecentOf:
-        return cappedMostRecentOfDataDecoder.decode(bytes);
-      default:
-        return null;
+    try {
+      switch (this.priceTypeId) {
+        case OracleType.Conditional:
+          return bytes.length >= conditionalDataDecoder.fixedSize ? conditionalDataDecoder.decode(bytes) : null;
+        case OracleType.MultiplicationChain:
+          return bytes.length >= multiplicationChainDataDecoder.fixedSize
+            ? multiplicationChainDataDecoder.decode(bytes)
+            : null;
+        case OracleType.FixedPrice:
+          return priceDecoder.decode(bytes);
+        case OracleType.MostRecentOf:
+          return mostRecentOfDataDecoder.decode(bytes);
+        case OracleType.CappedFloored:
+          return cappedFlooredDataDecoder.decode(bytes);
+        case OracleType.CappedMostRecentOf:
+          return cappedMostRecentOfDataDecoder.decode(bytes);
+        default:
+          return null;
+      }
+    } catch {
+      return null;
     }
-  }
-
-  private get metadata(): TokenMetadata {
-    return this.metadatas.metadatasArray[this.priceId];
   }
 
   /**
@@ -224,7 +256,14 @@ export class ScopeEntryMetadata {
    * Use this for display in UI components that show nested details separately via tooltips.
    */
   get simpleName(): string {
-    const bytes = new Uint8Array(this.metadata.name);
+    return this.readSimpleName(new Set());
+  }
+
+  private readSimpleName(visited: Set<number>): string {
+    const metadata = this.metadatas.metadatasArray[this.priceId];
+    if (!metadata || !this.hasEntry(this.priceId)) return 'Unknown';
+    visited.add(this.priceId);
+    const bytes = new Uint8Array(metadata.name);
     const nullIdx = bytes.indexOf(0);
     let name = utf8Decoder.decode(nullIdx >= 0 ? bytes.subarray(0, nullIdx) : bytes);
 
@@ -235,26 +274,15 @@ export class ScopeEntryMetadata {
         break;
       }
 
-      case OracleType.PythPull: {
-        name = name.replace('Pyth Pull ', '');
-        name = `Pyth Pull ${name}`;
-        break;
-      }
-
       case OracleType.PythLazer: {
         name = name.replace('PythLazer ', '');
         name = `Pyth Lazer ${name}`;
         break;
       }
 
-      case OracleType.PythPullEMA: {
-        name = name.replace('Pyth Pull EMA ', '').replace('Pyth EMA ', '').replace('EMA Pyth ', '').replace('EMA ', '');
-        name = `Pyth Pull EMA ${name}`;
-        break;
-      }
-
       case OracleType.FixedPrice: {
-        const price = this.generic as Price;
+        const price = this.generic;
+        if (!price || !('value' in price)) break;
         const decimalPrice = new Decimal(price.value.toString()).mul(
           new Decimal(10).pow(new Decimal(-price.exp.toString()))
         );
@@ -266,12 +294,18 @@ export class ScopeEntryMetadata {
         break;
     }
 
-    if (this.refPriceId !== U16_MAX) {
-      const refMetadata = new ScopeEntryMetadata(this.mappings, this.metadatas, this.refPriceId);
-      name = `${name}, Referenced by ${refMetadata.simpleName}`;
+    const ref = this.mappings.refPrice[this.priceId];
+    if (this.hasEntry(ref) && !visited.has(ref)) {
+      const referred = new ScopeEntryMetadata(this.mappings, this.metadatas, ref);
+      name = `${name}, Referenced by ${referred.readSimpleName(visited)}`;
     }
 
-    if (this.provider !== 'Scope' && name !== '' && !name.toLowerCase().includes(this.provider.toLowerCase())) {
+    if (
+      this.provider !== 'Scope' &&
+      this.provider !== 'Unknown' &&
+      name !== '' &&
+      !name.toLowerCase().includes(this.provider.toLowerCase())
+    ) {
       name = `${this.provider} ${name}`;
     }
 
@@ -283,65 +317,44 @@ export class ScopeEntryMetadata {
    * This is the default name getter for backward compatibility.
    */
   get name(): string {
-    let name = this.simpleName;
-
-    switch (this.priceTypeId) {
-      case OracleType.MostRecentOf: {
-        const generic = this.generic as MostRecentOfData;
-        const sources = generic.sourceEntries
-          .filter((idx) => idx !== 512 && idx !== U16_MAX)
-          .map((idx) => new ScopeEntryMetadata(this.mappings, this.metadatas, idx));
-        name = `${name} (${sources.map((entry) => entry.simpleName).join(', ')})`;
-        break;
+    const name = this.simpleName;
+    if (!this.hasEntry(this.priceId)) return name;
+    const nested = this.nestedOracles;
+    if (!nested) return name;
+    const sources = nested.sources?.map((entry) => entry.name) ?? [];
+    switch (nested.type) {
+      case 'Conditional': {
+        if (!sources.length) return name;
+        const rule = nested.condition === undefined ? 'Unknown' : (Condition[nested.condition] ?? 'Unknown');
+        const bps =
+          nested.condition === Condition.WithinRangeBps || nested.condition === Condition.OutsideRangeBps
+            ? ` ${nested.toleranceBps} bps`
+            : '';
+        return `${name} (${rule}${bps} on ${sources.join(', ')})`;
       }
-
-      case OracleType.CappedFloored: {
-        const generic = this.generic as CappedFlooredData;
-
-        const source = new ScopeEntryMetadata(this.mappings, this.metadatas, generic.sourceEntry);
-        const floor = isSome(generic.floorEntry)
-          ? new ScopeEntryMetadata(this.mappings, this.metadatas, generic.floorEntry.value)
-          : null;
-        const cap = isSome(generic.capEntry)
-          ? new ScopeEntryMetadata(this.mappings, this.metadatas, generic.capEntry.value)
-          : null;
-
-        const segments = [
-          source ? source.simpleName : null,
-          floor ? `Floored by ${floor.simpleName}` : null,
-          cap ? `Capped by ${cap.simpleName}` : null,
+      case 'MultiplicationChain':
+        return sources.length ? `${name} (${sources.join(' x ')})` : name;
+      case 'MostRecentOf':
+        return sources.length ? `${name} (${sources.join(', ')})` : name;
+      case 'CappedFloored': {
+        const parts = [
+          nested.source?.name,
+          nested.floor && `Floored by ${nested.floor.name}`,
+          nested.cap && `Capped by ${nested.cap.name}`,
         ].filter(Boolean);
-
-        if (segments.length > 0) {
-          name = `${name} (${segments.join(', ')})`;
-        }
-        break;
+        return parts.length ? `${name} (${parts.join(', ')})` : name;
       }
-
-      case OracleType.CappedMostRecentOf: {
-        const generic = this.generic as CappedMostRecentOfData;
-        const sources = generic.sourceEntries
-          .filter((idx) => idx !== 512 && idx !== U16_MAX)
-          .map((idx) => new ScopeEntryMetadata(this.mappings, this.metadatas, idx));
-        const cap = new ScopeEntryMetadata(this.mappings, this.metadatas, generic.capEntry);
-
-        const sourceNames = sources.map((entry) => entry.simpleName).join(', ');
-        name = `${name} (${sourceNames}, Capped by ${cap.simpleName})`;
-        break;
+      case 'CappedMostRecentOf': {
+        if (nested.cap) sources.push(`Capped by ${nested.cap.name}`);
+        return sources.length ? `${name} (${sources.join(', ')})` : name;
       }
-
-      default:
-        break;
     }
-
-    return name;
   }
 
   get provider(): ProviderKind {
     const oracleType = ORACLE_TYPE_BY_DISCRIMINATOR[this.priceTypeId];
     if (!oracleType?.kind) {
-      // Unknown oracle type (discriminator not in SDK or kind undefined), fallback to Scope
-      return 'Scope';
+      return 'Unknown';
     }
     const kind = oracleType.kind.toLowerCase();
     if (kind.includes('pyth')) {
@@ -361,50 +374,63 @@ export class ScopeEntryMetadata {
    * Returns null for non-composite oracle types
    */
   get nestedOracles(): {
-    type: 'CappedFloored' | 'MostRecentOf' | 'CappedMostRecentOf';
+    type: 'CappedFloored' | 'MostRecentOf' | 'CappedMostRecentOf' | 'Conditional' | 'MultiplicationChain';
+    condition?: number;
+    toleranceBps?: number;
+    sourcesMaxAgeS?: Decimal;
     source?: { name: string; oracleType: string; provider: ProviderKind };
     sources?: Array<{ name: string; oracleType: string; provider: ProviderKind }>;
     cap?: { name: string; oracleType: string; provider: ProviderKind };
     floor?: { name: string; oracleType: string; provider: ProviderKind };
   } | null {
-    const mapEntry = (entry: ScopeEntryMetadata) => ({
-      name: entry.simpleName,
-      oracleType: entry.oracleType,
-      provider: entry.provider,
-    });
-
+    const mapEntry = (index: number | undefined) => {
+      if (!this.hasEntry(index)) return undefined;
+      const entry = new ScopeEntryMetadata(this.mappings, this.metadatas, index);
+      return { name: entry.simpleName, oracleType: entry.oracleType, provider: entry.provider };
+    };
+    const mapSources = (ids: number[]) => ids.flatMap((id) => mapEntry(id) ?? []);
     switch (this.priceTypeId) {
+      case OracleType.Conditional: {
+        const data = this.generic;
+        if (!data || !('condition' in data)) return null;
+        return {
+          type: 'Conditional',
+          condition: data.condition,
+          toleranceBps: data.toleranceBps,
+          sources: mapSources(getConditionalSources(data)),
+        };
+      }
+      case OracleType.MultiplicationChain: {
+        const data = this.generic;
+        if (!data || !('sourcesMaxAgeS' in data) || !('sourceEntries' in data)) return null;
+        return {
+          type: 'MultiplicationChain',
+          sourcesMaxAgeS: new Decimal(data.sourcesMaxAgeS.toString()),
+          sources: mapSources(multiplicationSources(data, this.priceId)),
+        };
+      }
       case OracleType.MostRecentOf: {
-        const generic = this.generic as MostRecentOfData;
-        const sources = generic.sourceEntries
-          .filter((idx) => idx !== 512 && idx !== U16_MAX)
-          .map((idx) => new ScopeEntryMetadata(this.mappings, this.metadatas, idx))
-          .map(mapEntry);
-        return { type: 'MostRecentOf', sources };
+        const data = this.generic;
+        return data && 'sourceEntries' in data
+          ? { type: 'MostRecentOf', sources: mapSources(data.sourceEntries) }
+          : null;
       }
-
       case OracleType.CappedFloored: {
-        const generic = this.generic as CappedFlooredData;
-        const source = mapEntry(new ScopeEntryMetadata(this.mappings, this.metadatas, generic.sourceEntry));
-        const floor = isSome(generic.floorEntry)
-          ? mapEntry(new ScopeEntryMetadata(this.mappings, this.metadatas, generic.floorEntry.value))
-          : undefined;
-        const cap = isSome(generic.capEntry)
-          ? mapEntry(new ScopeEntryMetadata(this.mappings, this.metadatas, generic.capEntry.value))
-          : undefined;
-        return { type: 'CappedFloored', source, floor, cap };
+        const data = this.generic;
+        if (!data || !('sourceEntry' in data)) return null;
+        return {
+          type: 'CappedFloored',
+          source: mapEntry(data.sourceEntry),
+          floor: mapEntry(isSome(data.floorEntry) ? data.floorEntry.value : undefined),
+          cap: mapEntry(isSome(data.capEntry) ? data.capEntry.value : undefined),
+        };
       }
-
       case OracleType.CappedMostRecentOf: {
-        const generic = this.generic as CappedMostRecentOfData;
-        const sources = generic.sourceEntries
-          .filter((idx) => idx !== 512 && idx !== U16_MAX)
-          .map((idx) => new ScopeEntryMetadata(this.mappings, this.metadatas, idx))
-          .map(mapEntry);
-        const cap = mapEntry(new ScopeEntryMetadata(this.mappings, this.metadatas, generic.capEntry));
-        return { type: 'CappedMostRecentOf', sources, cap };
+        const data = this.generic;
+        return data && 'sourceEntries' in data && 'capEntry' in data
+          ? { type: 'CappedMostRecentOf', sources: mapSources(data.sourceEntries), cap: mapEntry(data.capEntry) }
+          : null;
       }
-
       default:
         return null;
     }
@@ -425,7 +451,11 @@ export class Scope {
    * @param cluster Name of the Solana cluster
    * @param rpc Connection to the Solana rpc
    */
-  constructor(cluster: 'localnet' | 'devnet' | 'mainnet-beta', rpc: Rpc<ScopeRpcApi>) {
+  constructor(
+    cluster: 'localnet' | 'devnet' | 'mainnet-beta',
+    rpc: Rpc<ScopeRpcApi>,
+    options?: { programId: Address }
+  ) {
     this._rpc = rpc;
     switch (cluster) {
       case 'localnet':
@@ -442,10 +472,28 @@ export class Scope {
         throw Error('Invalid cluster');
       }
     }
+    if (options) this._config = { ...this._config, programId: options.programId };
   }
 
   get config(): ScopeConfig {
     return this._config;
+  }
+
+  static readonly resolveScopeChain = resolveScopeChain;
+
+  private assertScopeAccount(
+    account: { address: Address; programAddress: Address; data: { discriminator: ReadonlyUint8Array } },
+    discriminator: ReadonlyUint8Array,
+    kind: string
+  ): void {
+    if (account.programAddress !== this._config.programId) {
+      throw new Error(
+        `Scope account ${account.address} is owned by ${account.programAddress}, expected ${this._config.programId}`
+      );
+    }
+    if (!discriminator.every((byte, i) => account.data.discriminator[i] === byte)) {
+      throw new Error(`Scope account ${account.address} does not have the ${kind} discriminator`);
+    }
   }
 
   private static priceToDecimal(price: Price) {
@@ -472,6 +520,7 @@ export class Scope {
     if (!maybeAccount.exists) {
       throw Error(`Could not get scope oracle prices`);
     }
+    this.assertScopeAccount(maybeAccount, ORACLE_PRICES_DISCRIMINATOR, 'OraclePrices');
     return maybeAccount.data;
   }
 
@@ -505,6 +554,7 @@ export class Scope {
         if (!maybeAccount.exists) {
           throw Error(`Could not get scope oracle prices for ${uniqueScopePrices[i]}`);
         }
+        this.assertScopeAccount(maybeAccount, ORACLE_PRICES_DISCRIMINATOR, 'OraclePrices');
         map[uniqueScopePrices[i]] = maybeAccount.data;
         return map;
       },
@@ -549,6 +599,7 @@ export class Scope {
     if (!maybeAccount.exists) {
       throw new Error(`Could not find configuration account for ${feed || configPubkey}`);
     }
+    this.assertScopeAccount(maybeAccount, CONFIGURATION_DISCRIMINATOR, 'Configuration');
     return [configPubkey, maybeAccount.data];
   }
 
@@ -580,6 +631,7 @@ export class Scope {
           `Could not find configuration account for config pubkey ${configPubkey} and program id ${this._config.programId}`
         );
       }
+      this.assertScopeAccount(maybeAccount, CONFIGURATION_DISCRIMINATOR, 'Configuration');
       configurations.push([configPubkey, maybeAccount.data]);
     }
     return configurations;
@@ -630,11 +682,19 @@ export class Scope {
     config: Address,
     configAccount: Configuration
   ): Promise<OracleMappings> {
-    const maybeAccount = await fetchMaybeOracleMappings(this._rpc, configAccount.oracleMappings);
-    if (!maybeAccount.exists) {
+    const mappings = await this.getOracleMappingsByAddress(configAccount.oracleMappings);
+    if (!mappings) {
       throw Error(`Could not get scope oracle mappings account for feed ${JSON.stringify(feed)}, config ${config}`);
     }
-    return maybeAccount.data;
+    return mappings.data;
+  }
+
+  /** Fetch the mappings referenced by a decoded OraclePrices account, preserving their address for chain resolution. */
+  async getOracleMappingsByAddress(mappingsAddress: Address): Promise<ScopeChainMappings | null> {
+    const account = await fetchMaybeOracleMappings(this._rpc, mappingsAddress);
+    if (!account.exists) return null;
+    this.assertScopeAccount(account, ORACLE_MAPPINGS_DISCRIMINATOR, 'OracleMappings');
+    return { address: account.address, data: account.data };
   }
 
   /**
@@ -731,6 +791,8 @@ export class Scope {
       throw new Error(`Could not get scope token metadatas account`);
     }
 
+    this.assertScopeAccount(oracleMappingsResult, ORACLE_MAPPINGS_DISCRIMINATOR, 'OracleMappings');
+    this.assertScopeAccount(tokensMetadataResult, TOKEN_METADATAS_DISCRIMINATOR, 'TokenMetadatas');
     return Scope.getChainMetadataSync(oracleMappingsResult.data, tokensMetadataResult.data, chain);
   }
 
@@ -755,7 +817,7 @@ export class Scope {
       },
     ]
   > {
-    const config = await getConfigurationPda(feed);
+    const config = await getConfigurationPda(feed, this._config.programId);
     const oraclePrices = await generateKeyPairSigner();
     const createOraclePricesIx = getCreateAccountInstruction({
       payer: admin,
@@ -935,17 +997,56 @@ export class Scope {
     );
   }
 
+  /** Plan only: each transaction remains separate; confirm dependencies before sending later stages. */
+  async planRefreshAll(feed: FeedParam, options: RefreshPlanOptions = {}): Promise<RefreshPlan> {
+    const [config, configuration] = await this.getSingleFeedConfiguration(feed);
+    const mappings = await this.getOracleMappingsFromConfig(feed, config, configuration);
+    return this.planRefreshAllWithAccounts(configuration, mappings, options);
+  }
+
+  async planRefreshAllWithAccounts(
+    configuration: Configuration,
+    mappings: OracleMappings,
+    options: RefreshPlanOptions = {}
+  ): Promise<RefreshPlan> {
+    return buildRefreshPlan(
+      configuration,
+      mappings,
+      this._config.programId,
+      (token) =>
+        Scope.getRefreshAccounts(
+          this._rpc,
+          this._config.kliquidityProgramId,
+          this._config.klendProgramId,
+          mappings,
+          token
+        ),
+      options
+    );
+  }
+
+  /**
+   * Build one generic refresh prefix for a caller-composed transaction (for example, a klend action).
+   * Signed-report entries are omitted; returns null if no generic entries remain. Preserves token order
+   * and duplicates without expanding dependencies, splitting transactions or adding compute-budget instructions.
+   * Place it before all non-ComputeBudget instructions. CPI entries may share this instruction, but a failed
+   * CPI aborts the whole transaction; simulate the complete caller transaction before sending it.
+   * Use planRefreshAll for standalone, dependency-aware crank transactions instead.
+   */
   async refreshPriceListIx(feed: FeedParam, tokens: number[]): Promise<Instruction | null> {
     const [config, configAccount] = await this.getSingleFeedConfiguration(feed);
     const mappings = await this.getOracleMappingsFromConfig(feed, config, configAccount);
     return this.refreshPriceListIxWithAccounts(tokens, configAccount, mappings);
   }
 
+  /** Same single-instruction contract as refreshPriceListIx, using caller-fetched account snapshots. */
   async refreshPriceListIxWithAccounts(
     tokens: number[],
     configAccount: Configuration,
     mappings: OracleMappings
   ): Promise<Instruction | null> {
+    tokens.forEach((token) => validateRefreshEntry(mappings, token));
+    if (tokens.length > 512) throw Error('At most 512 Scope entries may be refreshed per instruction');
     // Filter out tokens that cannot be refreshed with the `refreshPriceList` instruction
     const filteredTokens = tokens.filter(
       (token) => !NON_REFRESHABLE_ORACLE_TYPES.has(stripFrozenFlag(mappings.priceTypes[token]))
@@ -956,16 +1057,8 @@ export class Scope {
       return null;
     }
 
-    if (
-      filteredTokens.length > 1 &&
-      filteredTokens.some((token) => stripFrozenFlag(mappings.priceTypes[token]) === OracleType.KlendCTokenExchangeRate)
-    ) {
-      // A CPI failure aborts the whole transaction and cannot be skipped per-entry, so the program
-      // requires CPI-refreshing entries to not be batched with other tokens
-      throw Error(
-        'A KlendCTokenExchangeRate entry must be refreshed in its own single-entry refreshPriceList call as its refresh CPIs into klend'
-      );
-    }
+    // CPI singletons are a standalone crank policy, not an on-chain batching restriction.
+    // Composing callers (e.g. klend) need one refresh prefix; any CPI failure still aborts their transaction.
 
     let refreshIx: Instruction = getRefreshPriceListInstruction(
       {
@@ -1001,20 +1094,29 @@ export class Scope {
     mappings: OracleMappings,
     token: number
   ): Promise<AccountMeta[]> {
-    const priceType = stripFrozenFlag(mappings.priceTypes[token]);
+    const priceType = validateRefreshEntry(mappings, token);
     const priceInfoAccount = mappings.priceInfoAccounts[token];
     const keys: AccountMeta[] = [
       {
         // The KlendCTokenExchangeRate refresh CPIs into klend to refresh the reserve, so the reserve must be writable
-        role: priceType === OracleType.KlendCTokenExchangeRate ? AccountRole.WRITABLE : AccountRole.READONLY,
+        role:
+          priceType === OracleType.KlendCTokenExchangeRate || priceType === OracleType.ExponentTranching
+            ? AccountRole.WRITABLE
+            : AccountRole.READONLY,
         address: priceInfoAccount,
       },
     ];
     switch (priceType) {
-      case OracleType.KToken: {
-        keys.push(...(await Scope.getKTokenRefreshAccounts(connection, kaminoProgramId, mappings, token)));
-        return keys;
-      }
+      case OracleType.ExponentTranching:
+        return keys.concat(await getExponentRefreshAccounts(connection, priceInfoAccount));
+      case OracleType.Canary:
+        return keys.concat(await getCanaryRefreshAccounts(connection, priceInfoAccount));
+      case OracleType.MeteoraDlmmAtoB:
+      case OracleType.MeteoraDlmmBtoA:
+        return keys.concat(await getMeteoraRefreshAccounts(connection, priceInfoAccount));
+      case OracleType.OrcaWhirlpoolAtoB:
+      case OracleType.OrcaWhirlpoolBtoA:
+        return keys.concat(await getOrcaRefreshAccounts(connection, priceInfoAccount));
       case OracleType.JupiterLpFetch: {
         const lpMint = await getJlpMintPda(priceInfoAccount);
         keys.push({
@@ -1039,36 +1141,6 @@ export class Scope {
         return keys;
       }
     }
-  }
-
-  static async getKTokenRefreshAccounts(
-    connection: Rpc<GetAccountInfoApi>,
-    _kaminoProgramId: Address,
-    mappings: OracleMappings,
-    token: number
-  ): Promise<AccountMeta[]> {
-    const maybeStrategy = await fetchMaybeWhirlpoolStrategy(connection, mappings.priceInfoAccounts[token]);
-    if (!maybeStrategy.exists) {
-      throw Error(`Could not get Kamino strategy ${mappings.priceInfoAccounts[token]} to refresh token index ${token}`);
-    }
-    const strategy = maybeStrategy.data;
-    const maybeGlobalConfig = await fetchMaybeGlobalConfig(connection, strategy.globalConfig);
-    if (!maybeGlobalConfig.exists) {
-      throw Error(
-        `Could not get global config for Kamino strategy ${
-          mappings.priceInfoAccounts[token]
-        } to refresh token index ${token}`
-      );
-    }
-    const globalConfig = maybeGlobalConfig.data;
-    return [strategy.globalConfig, globalConfig.tokenInfos, strategy.pool, strategy.position, strategy.scopePrices].map(
-      (acc) => {
-        return {
-          role: AccountRole.READONLY,
-          address: acc,
-        };
-      }
-    );
   }
 }
 

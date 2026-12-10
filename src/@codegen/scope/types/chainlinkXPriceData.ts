@@ -10,45 +10,97 @@ import {
   combineCodec,
   getBooleanDecoder,
   getBooleanEncoder,
+  getOptionDecoder,
+  getOptionEncoder,
   getStructDecoder,
   getStructEncoder,
+  getU32Decoder,
+  getU32Encoder,
   getU64Decoder,
   getU64Encoder,
-  type FixedSizeCodec,
-  type FixedSizeDecoder,
-  type FixedSizeEncoder,
+  type Codec,
+  type Decoder,
+  type Encoder,
+  type Option,
+  type OptionOrNullable,
 } from "@solana/kit";
 
-/** Price data for ChainlinkX type (v10) */
+/**
+ * Price data for ChainlinkX type (v10)
+ *
+ * The entry may price a multiplier only while it is *approved*: named by an operator in a
+ * resume, adopted by the entry on its first refresh, or, where an auto approval threshold is
+ * configured, within that threshold of the reference. Anything else suspends the entry.
+ */
 export type ChainlinkXPriceData = {
   observationsTimestamp: bigint;
   suspended: boolean;
-  activationDateTime: bigint;
+  /**
+   * One timestamp, whose meaning is based on `suspended`:
+   * - while suspended: the activation the report announced for the switch the entry suspended
+   * on, as the `u32` the report carries;
+   * - when not suspended: when the reference was set, which is when its 24h period started.
+   *
+   * `0` when there is neither. A `u32` because the whole record has to fit the entry's 24
+   * bytes, so a period start past 2106 cannot be recorded and the refresh rejects it.
+   */
+  activationDateTime: number;
+  /**
+   * Raw `f64` bits of one multiplier, whose meaning is based on `suspended`:
+   * - while suspended: the value a resume approved, and the price comes back only once a report
+   * carries it, or one within the threshold of it;
+   * - when not suspended: the reference auto approval measures a change against.
+   *
+   * `None` on an entry that has published nothing yet, which takes whatever the next report
+   * carries.
+   */
+  approvedMultiplierBits: Option<bigint>;
 };
 
 export type ChainlinkXPriceDataArgs = {
   observationsTimestamp: number | bigint;
   suspended: boolean;
-  activationDateTime: number | bigint;
+  /**
+   * One timestamp, whose meaning is based on `suspended`:
+   * - while suspended: the activation the report announced for the switch the entry suspended
+   * on, as the `u32` the report carries;
+   * - when not suspended: when the reference was set, which is when its 24h period started.
+   *
+   * `0` when there is neither. A `u32` because the whole record has to fit the entry's 24
+   * bytes, so a period start past 2106 cannot be recorded and the refresh rejects it.
+   */
+  activationDateTime: number;
+  /**
+   * Raw `f64` bits of one multiplier, whose meaning is based on `suspended`:
+   * - while suspended: the value a resume approved, and the price comes back only once a report
+   * carries it, or one within the threshold of it;
+   * - when not suspended: the reference auto approval measures a change against.
+   *
+   * `None` on an entry that has published nothing yet, which takes whatever the next report
+   * carries.
+   */
+  approvedMultiplierBits: OptionOrNullable<number | bigint>;
 };
 
-export function getChainlinkXPriceDataEncoder(): FixedSizeEncoder<ChainlinkXPriceDataArgs> {
+export function getChainlinkXPriceDataEncoder(): Encoder<ChainlinkXPriceDataArgs> {
   return getStructEncoder([
     ["observationsTimestamp", getU64Encoder()],
     ["suspended", getBooleanEncoder()],
-    ["activationDateTime", getU64Encoder()],
+    ["activationDateTime", getU32Encoder()],
+    ["approvedMultiplierBits", getOptionEncoder(getU64Encoder())],
   ]);
 }
 
-export function getChainlinkXPriceDataDecoder(): FixedSizeDecoder<ChainlinkXPriceData> {
+export function getChainlinkXPriceDataDecoder(): Decoder<ChainlinkXPriceData> {
   return getStructDecoder([
     ["observationsTimestamp", getU64Decoder()],
     ["suspended", getBooleanDecoder()],
-    ["activationDateTime", getU64Decoder()],
+    ["activationDateTime", getU32Decoder()],
+    ["approvedMultiplierBits", getOptionDecoder(getU64Decoder())],
   ]);
 }
 
-export function getChainlinkXPriceDataCodec(): FixedSizeCodec<
+export function getChainlinkXPriceDataCodec(): Codec<
   ChainlinkXPriceDataArgs,
   ChainlinkXPriceData
 > {
